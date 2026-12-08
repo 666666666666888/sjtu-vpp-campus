@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>上海交通大學（閔行校區）全天電力模擬與虛擬電廠（SJTU-VPP）雙碳沙盤</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 頂部戰術導航列：交大官方校徽 ＋ 放大主標題（已移除課程副標） -->
+    <header class="top-header">
+      <div class="brand-group">
+        <img src="assets/sjtu_emblem.png" alt="上海交通大學校徽" class="sjtu-emblem-img" />
+        <div class="brand-title">
+          <h1>上海交通大學（閔行校區）電力模擬與虛擬電廠（VPP）雙碳沙盤</h1>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <div class="season-toggle" role="group" aria-label="季節切換">
+          <button class="season-btn winter active" data-season="winter">❄️ 冬季（12月迎峰度冬）</button>
+          <button class="season-btn summer" data-season="summer">☀️ 夏季（7月迎峰度夏）</button>
+        </div>
+
+        <div class="preset-group">
+          <button class="preset-btn" data-preset="baseline">現狀無序基線</button>
+          <button class="preset-btn warn" data-preset="forced">⚠️ 強制拉閘限電</button>
+          <button class="preset-btn warn" data-preset="heavy_battery">💸 重金買鋰電對照</button>
+          <button class="preset-btn optimal" data-preset="optimal">🌟 四大主體 VPP 最優解</button>
+        </div>
+
+        <button class="method-btn" id="openMethodBtn">📖 能耗基準與方法學</button>
+      </div>
+    </header>
+
+    <!-- =======================================================================
+         第一屏主視覺：橫向 100% 全寬「方塊交大風」閔行校區平面建築地圖 ＋ 正下方 24H 時間軸
+         ======================================================================= -->
+    <section class="map-hero-card">
+      <!-- 地圖頂部即時戰術狀態條 -->
+      <div class="map-hud-topbar">
+        <div class="map-hud-title">
+          <span>🗺️ 上海交大閔行校區平面能量沙盤</span>
+          <span class="game-tip-badge">🎮 光標移至建築群顯示高亮戰術框線 · 點擊建築鎖定查看專屬 24H 數據</span>
+        </div>
+        <div class="hud-live-strip">
+          <div class="hud-stat">當前功率 <strong id="hudLiveMw">-- MW</strong></div>
+          <div class="hud-stat">尖峰削峰 <strong id="hudShavedMw" style="color:#34d399">-- MW</strong></div>
+          <div class="hud-stat">全年總用電 <strong id="hudAnnualYi" style="color:#7dd3fc">-- 億度</strong></div>
+          <div class="hud-stat">全年總減碳 <strong id="hudCarbonTons" style="color:#6ee7b7">-- 萬噸</strong></div>
+          <div class="hud-stat">師生體驗 <strong id="hudComfort" style="color:#fcd34d">-- 分</strong></div>
+        </div>
+      </div>
+
+      <!-- 橫向全寬原創遊戲風格平面建築底圖 ＋ 60FPS 遊戲分區聚光燈高亮與動態粒子疊加層 -->
+      <div class="map-viewport" id="mapViewport">
+        <img src="assets/sjtu_campus_map.jpg" alt="原創遊戲風格交大閔行校區俯視平面沙盤" class="campus-base-img" id="campusBaseImg" draggable="false" />
+        <canvas id="campusGameCanvas"></canvas>
+
+        <!-- 點擊選中關鍵建築後彈出的遊戲風 HUD 數據面板（無需下滑即可直接看該建築全天數據！） -->
+        <aside class="building-hud-inspector" id="buildingHudInspector">
+          <div class="hud-card-head">
+            <div>
+              <div class="hud-card-title" id="hudZoneTitle">📚 東部教學樓區</div>
+              <div style="font-size:11px;color:#94a3b8" id="hudZoneArea">建築面積 11.2 萬㎡</div>
+            </div>
+            <button class="hud-close-btn" id="hudCloseBtn">✕ 返回全校</button>
+          </div>
+          <div class="hud-landmarks" id="hudZoneLandmarks"></div>
+
+          <div class="hud-kpi-pair">
+            <div class="hud-kpi-box">
+              <div class="hud-kpi-lbl" id="hudHourLbl">19:00 即時功率</div>
+              <div class="hud-kpi-num" id="hudInstantKw">-- kW</div>
+              <div style="font-size:10px;margin-top:2px" id="hudInstantDelta"></div>
+            </div>
+            <div class="hud-kpi-box">
+              <div class="hud-kpi-lbl">單日累計用電量</div>
+              <div class="hud-kpi-num" id="hudDayKwh">-- 萬度</div>
+              <div style="font-size:10px;color:#94a3b8;margin-top:2px" id="hudDayShare"></div>
+            </div>
+            <div class="hud-kpi-box">
+              <div class="hud-kpi-lbl">📅 該建築全年總用電</div>
+              <div class="hud-kpi-num" id="hudYearKwh" style="color:#7dd3fc">-- 萬度</div>
+              <div style="font-size:10px;color:#34d399;margin-top:2px" id="hudYearSaved"></div>
+            </div>
+            <div class="hud-kpi-box">
+              <div class="hud-kpi-lbl">🌱 該建築全年減碳貢獻</div>
+              <div class="hud-kpi-num" id="hudYearCarbon" style="color:#6ee7b7">-- 噸</div>
+              <div style="font-size:10px;color:#fcd34d;margin-top:2px" id="hudYearMoney"></div>
+            </div>
+          </div>
+
+          <div class="hud-mini-chart-wrap">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;color:#94a3b8;margin-bottom:4px">
+              <div class="hud-mode-switch">
+                <button class="hud-mode-btn active" id="hudMode24h" data-mode="24h">🕒 24H曲線</button>
+                <button class="hud-mode-btn" id="hudModeYear" data-mode="year">📅 全年1–12月</button>
+              </div>
+              <span style="color:#facc15" id="hudMiniPeakTxt"></span>
+            </div>
+            <canvas id="hudMiniCanvas"></canvas>
+          </div>
+
+          <div style="font-size:11px;color:#cbd5e1;margin-bottom:6px" id="hudZoneNote"></div>
+          <div id="hudActiveTags" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px">
+            <a href="#analyticsSection" style="color:#38bdf8;text-decoration:none;font-weight:700">⬇ 查看下方高清大圖</a>
+            <a href="#pillarsSection" style="color:#6ee7b7;text-decoration:none;font-weight:700">🎛️ 調整四大主體政策</a>
+          </div>
+        </aside>
+
+        <!-- 地圖左下角動態能量粒子圖例浮層 -->
+        <div class="map-corner-legend">
+          <span><i class="legend-dot" style="background:#facc15;border-radius:50%"></i>午間光電蓄能流</span>
+          <span><i class="legend-dot" style="background:#fb923c;border-radius:50%"></i>機房/冷庫廢熱流</span>
+          <span><i class="legend-dot" style="background:#34d399;border-radius:50%"></i>VPP削峰能量波</span>
+          <span><i class="legend-dot" style="background:#38bdf8;border-radius:50%"></i>凌晨低谷充電流</span>
+          <span><i class="legend-dot" style="background:#ef4444"></i>🚌 交大紅純電校巴</span>
+          <span><i class="legend-dot" style="background:#a855f7"></i>🔒 24H醫療科研紅線</span>
+        </div>
+      </div>
+
+      <!-- 地圖正下方：24H 全天時間軸操控台 -->
+      <div class="timeline-dock">
+        <div class="timeline-top-row">
+          <div class="timeline-left-controls">
+            <button class="play-btn" id="playBtn">▶ 播放 24H 全天動態</button>
+            <div class="clock-badge">
+              <span id="skyIcon">🌙</span>
+              <span id="hourReadout">19:00</span>
+            </div>
+            <span style="font-size:12px;color:#94a3b8" id="timeSceneHint">晚間尖峰時刻 · 教學樓晚自習與宿舍集中用電期</span>
+          </div>
+          <span class="tariff-status-pill" id="tariffStatusPill">載入上海分時電價...</span>
+        </div>
+
+        <div class="timeline-track-wrap">
+          <input type="range" class="time-slider" id="timeSlider" min="0" max="23" step="1" value="19" />
+          <div class="hour-ticks-grid" id="hourTicksGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="scroll-down-cue">
+      <span>⬇ 向下滑動查看完整量化看板：</span>
+      <a href="#analyticsSection">📊 24H 電力曲線與碳中和瀑布圖</a>
+      <a href="#dormSection">🍗 宿舍碳普惠雞腿券核算</a>
+      <a href="#pillarsSection">🎛️ 能源・建築・交通・生態 四大主體政策滑桿</a>
+    </div>
+
+    <!-- =======================================================================
+         第二屏（下滑可見）：5大核心KPI ＋ 全校/單建築 24H 曲線大圖 ＋ 宿舍碳帳戶 ＋ 四大主體控制台
+         ======================================================================= -->
+    <section class="kpi-grid" id="analyticsSection">
+      <div class="kpi-card" style="--kpi-accent:#38bdf8">
+        <div class="kpi-label"><span>⚡ 全校外購總用電量</span><span>基準 ~60萬度/日</span></div>
+        <div class="kpi-value" id="kpiTotalKwh">--</div>
+        <div class="kpi-sub" id="kpiTotalSub"></div>
+      </div>
+
+      <div class="kpi-card" style="--kpi-accent:#06b6d4">
+        <div class="kpi-label"><span>📉 電網尖峰負荷 ＆ VPP削峰出力</span><span>虛擬電廠核心</span></div>
+        <div class="kpi-value" id="kpiPeakMw">--</div>
+        <div class="kpi-sub" id="kpiPeakSub"></div>
+      </div>
+
+      <div class="kpi-card" style="--kpi-accent:#10b981">
+        <div class="kpi-label"><span>🌱 全口徑日減碳量（含負碳與回收）</span><span>動態邊際核算</span></div>
+        <div class="kpi-value" id="kpiCarbon">--</div>
+        <div class="kpi-sub" id="kpiCarbonSub"></div>
+      </div>
+
+      <div class="kpi-card" style="--kpi-accent:#f59e0b">
+        <div class="kpi-label"><span>💰 年度省電費 ＋ 上海 VPP 補貼</span><span>經濟性 ROI</span></div>
+        <div class="kpi-value" id="kpiMoney">--</div>
+        <div class="kpi-sub" id="kpiMoneySub"></div>
+      </div>
+
+      <div class="kpi-card" style="--kpi-accent:#a855f7">
+        <div class="kpi-label"><span>😊 師生體驗與科研醫療安全分</span><span>拒絕苦行僧</span></div>
+        <div class="kpi-value" id="kpiComfort">--</div>
+        <div class="kpi-sub" id="kpiComfortSub"></div>
+      </div>
+    </section>
+
+    <!-- 全校與重點建築「24H全天動態 ＋ 全年1–12月月度趨勢」雙視圖分析面板 -->
+    <section class="panel-card">
+      <div class="panel-header">
+        <div class="panel-title">📊 全校與關鍵建築群「24H 全天動態 ＋ 全年 1～12 月能耗」雙維度模擬看板</div>
+      </div>
+
+      <div class="zone-selector-pills" id="zoneSelectorPills"></div>
+      <div class="selected-zone-banner" id="selectedZoneBanner"></div>
+
+      <div class="charts-dual-grid">
+        <!-- 左圖：24 小時全天逐時動態曲線 -->
+        <div class="sub-chart-card">
+          <div class="sub-chart-head">
+            <span>🕒 24H 全天電力負荷動態曲線（點擊曲線可切換時刻）</span>
+            <span style="font-size:11px;color:#94a3b8">紅=尖峰 | 橙=高峰 | 綠=低谷</span>
+          </div>
+          <div class="chart-canvas-box">
+            <canvas id="powerChartCanvas"></canvas>
+          </div>
+        </div>
+
+        <!-- 右圖：全年 1–12 月用電變化與寒暑假/度夏度冬雙峰圖 -->
+        <div class="sub-chart-card">
+          <div class="sub-chart-head">
+            <span id="annualChartTitle">📅 全校全年 1～12 月用電量變化（萬 kWh / 月）</span>
+            <span style="font-size:11px;color:#6ee7b7" id="annualChartSummary">--</span>
+          </div>
+          <div class="chart-canvas-box">
+            <canvas id="annualChartCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="chart-legend-row">
+        <div class="legend-items">
+          <span>━━ <strong style="color:#22d3ee">24H政策後曲線 / 月度政策後柱</strong></span>
+          <span>┅┅ <strong style="color:#94a3b8">政策前原始基線</strong></span>
+          <span><i class="legend-dot" style="background:rgba(16,185,129,0.55)"></i>削峰／全年節電量</span>
+          <span><i class="legend-dot" style="background:rgba(56,189,248,0.55)"></i>錯峰蓄能／低谷填谷</span>
+          <span>━━ <strong style="color:#facc15">校內光電＋廚餘沼氣綠電</strong></span>
+        </div>
+        <span id="annualMonthHoverHint" style="color:#7dd3fc">💡 光標移至右側 1～12 月柱狀圖可查看寒暑假與冬夏雙峰月度明細</span>
+      </div>
+
+      <div class="waterfall-box">
+        <div class="waterfall-header">
+          <strong>🌍 四大主體全口徑碳中和貢獻分解（Scope 2 動態電力 ＋ Scope 3 回收 ＋ 落葉生物炭負碳）</strong>
+        </div>
+        <div class="waterfall-track">
+          <div class="wf-seg" id="wfEnergy" style="background:#f59e0b;width:0%"></div>
+          <div class="wf-seg" id="wfBuilding" style="background:#3b82f6;width:0%"></div>
+          <div class="wf-seg" id="wfTransport" style="background:#06b6d4;width:0%"></div>
+          <div class="wf-seg" id="wfEcology" style="background:#10b981;width:0%"></div>
+        </div>
+        <div class="waterfall-labels">
+          <span><i class="legend-dot" style="background:#f59e0b"></i>☀️ 低碳能源</span>
+          <span><i class="legend-dot" style="background:#3b82f6"></i>🏛️ 低碳建築</span>
+          <span><i class="legend-dot" style="background:#06b6d4"></i>🚲 低碳交通</span>
+          <span><i class="legend-dot" style="background:#10b981"></i>🌿 低碳生態</span>
+          <span id="wfSummaryText" style="margin-left:auto;color:#cbd5e1;font-weight:600"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 宿舍「交我辦·個人碳普惠帳戶（VPP 分紅）」vs.「強制拉閘限電」專屬量化核算看板 -->
+    <section class="dorm-account-card" id="dormSection">
+      <div class="panel-header" style="margin-bottom:4px">
+        <div class="panel-title">
+          🛏️ 東西區 11 片宿舍專項機制：「交我辦·個人碳普惠帳戶（VPP 分紅）」vs.「行政強制拉閘限電」
+          <span class="badge-both">⚡ VPP需求響應 ＋ 🌱 碳金融普惠（第6講）</span>
+        </div>
+      </div>
+
+      <div class="dorm-grid">
+        <div>
+          <div style="font-size:12px;color:#94a3b8;margin-bottom:6px">選擇宿舍尖峰用電治理制度：</div>
+          <div class="regime-options">
+            <button class="regime-btn" data-regime="none">
+              <div class="regime-title-row"><span>① 現狀：固定廉價電費無激勵</span><span class="delta-pill delta-neutral">0 削峰</span></div>
+              <div style="font-size:11.5px;color:#94a3b8">寢室對電網晚高峰缺電無感知，省電歸後勤、受熱歸學生。</div>
+            </button>
+            <button class="regime-btn" data-regime="forced">
+              <div class="regime-title-row"><span>② 行政強制拉閘／限功率</span><span class="delta-pill delta-bad">體驗分 -48</span></div>
+              <div style="font-size:11.5px;color:#fca5a5">一刀切斷空調限電，雖強行降載 24%，但嚴重損害學習生活品質。</div>
+            </button>
+            <button class="regime-btn active" data-regime="vpp_coin">
+              <div class="regime-title-row"><span>③ 交我辦·個人碳帳戶（VPP 分紅）</span><span class="delta-pill delta-good">每省1度賺 ¥2.0</span></div>
+              <div style="font-size:11.5px;color:#6ee7b7">把上海電網削峰補貼＋校門燃油車生態費＋回收積分變現回饋同學！</div>
+            </button>
+          </div>
+        </div>
+
+        <div style="background:rgba(9,14,26,0.65);border:1px solid var(--border-subtle);border-radius:10px;padding:12px 14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <div>
+              <div style="font-size:11.5px;color:#94a3b8">今日宿舍尖峰省電指標</div>
+              <div style="font-size:20px;font-weight:800;color:#38bdf8" id="dormSavedKwh">0 kWh / 日</div>
+            </div>
+            <div style="text-align:right">
+              <div style="font-size:11.5px;color:#94a3b8">今日師生碳普惠總獎金池</div>
+              <div style="font-size:20px;font-weight:800;color:#34d399" id="dormPoolYuan">¥ 0 元 / 日</div>
+            </div>
+          </div>
+          <div style="font-size:11px;color:#94a3b8;margin-bottom:6px" id="dormPoolBreakdown"></div>
+
+          <div style="font-size:11.5px;color:#e2e8f0;font-weight:600">🎁 當日碳幣獎金池可為全校響應同學兌換（三選一等效量）：</div>
+          <div class="reward-boxes">
+            <div class="reward-item">
+              <div class="reward-icon">🍗</div>
+              <div class="reward-num" id="rewardChicken">0</div>
+              <div class="reward-label">一～七餐加雞腿券</div>
+            </div>
+            <div class="reward-item">
+              <div class="reward-icon">🧋</div>
+              <div class="reward-num" id="rewardMilkTea">0</div>
+              <div class="reward-label">子衿街奶茶立減券</div>
+            </div>
+            <div class="reward-item">
+              <div class="reward-icon">🚿</div>
+              <div class="reward-num" id="rewardShower">0</div>
+              <div class="reward-label">免費熱水洗澡額度</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="audit-rules-box">
+          <h4>⚖️ 怎麼公平核定「誰真的省了電」？（防刷分機制）</h4>
+          <ul>
+            <li><strong>拒絕「全校絕對用電最少前 10%」盲區</strong>：避免空寢室或 2 人寢白拿獎、滿員 4 人西曬寢室躺平。</li>
+            <li><strong>縱向比自己（動態基線 CBL）</strong>：依託「交我辦」寢室獨立智慧電錶，自動取<strong>過去 5 個同氣溫日 19:00–21:00 平均用電</strong>為基線核定削峰度數。</li>
+            <li><strong>橫向防作弊封頂 ＋ Top 10% 榮譽</strong>：設<strong>「同樓棟、同朝向 4 人寢均值上限」</strong>堵死故意開空調刷基線漏洞；每學期同戶型累計減碳 <strong>Top 10%</strong> 獲評「雙碳先鋒寢室」＋二課學時！</li>
+          </ul>
+          <div style="margin-top:6px;font-size:11px;color:#7dd3fc" id="dormRuleDesc"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 四大主體（能源、建築、交通、生態）政策參數控制台 -->
+    <div class="section-heading" id="pillarsSection">
+      <h2>🎛️ 四大主體政策與變數控制台（所有計劃均嚴格依附四大主體，拖動滑桿即時改變上方地圖與曲線）</h2>
+      <div class="tag-legend">
+        <span class="badge-vpp">⚡ 虛擬電廠 VPP（時間搬移／物理蓄能／削峰填谷）</span>
+        <span class="badge-carbon">🌱 雙碳（源頭節電／綠能發電／循環回收／永久負碳）</span>
+        <span class="badge-both">⚡＋🌱 VPP與雙碳雙核聯動</span>
+      </div>
+    </div>
+
+    <section class="pillars-grid" id="pillarsContainer"></section>
+  </div>
+
+  <!-- 滑鼠懸停建築群戰術掃描浮窗 -->
+  <div class="map-tooltip" id="mapTooltip"></div>
+
+  <!-- 數據基準與方法學彈窗 -->
+  <div class="modal-backdrop" id="methodModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>📖 模型數據基準、文獻來源與碳核算方法學</h3>
+        <button class="close-btn" id="closeMethodBtn">✕ 關閉</button>
+      </div>
+
+      <div class="method-section">
+        <h4>1. 上海交大閔行校區用電規模基準（官方年報與建築分類定額校準）</h4>
+        <ul>
+          <li><strong>校方公開總量錨點</strong>：據《上海交通大學節能管理工作情況》公開報告，全校建築總面積約 <strong>240～250 萬㎡</strong>，年度綜合能耗約 <strong>8.29 萬～9.33 萬噸標準煤</strong>；閔行主校區（約 4,680 畝）典型迎峰度冬／度夏滿載日全校總用電量約 <strong>59 萬～70 萬 kWh／日</strong>，瞬時尖峰負荷約 <strong>34～39 MW</strong>。</li>
+          <li><strong>9 大建築群分類能耗強度</strong>：依據國家與上海高校建築能耗定額標準（<code>kWh/(m²·a)</code>）結合「方塊交大」實際建築面積校準——食堂餐飲群最高（~120，含大功率電磁炊事與 24h 冷庫）、圖書館群（~75，長時中央空調照明）、東西區學生宿舍（~48，空調＋洗浴熱水＋電瓶車充電）、教學樓群（~38）、理工科研與校醫院基荷（佔全校約 46%，設為安全保供紅線）。</li>
+        </ul>
+      </div>
+
+      <div class="method-section">
+        <h4>2. 上海市分時電價與虛擬電廠（VPP）真實補貼政策依據</h4>
+        <ul>
+          <li><strong>分時電價時段（滬發改價管〔2022〕50號）</strong>：兩部制用電低谷時段 <code>22:00–06:00</code>（約 0.28 元/度）；<strong>冬季（12月、1月）午間 <code>11:00–18:00</code> 全為平段電價（約 0.66 元/度），而 <code>19:00–21:00</code> 為冬季尖峰電價（約 1.48 元/度，價差逾 5 倍！）</strong>；夏季 <code>12:00–14:00</code> 為午間尖峰、<code>18:00–21:00</code> 為晚高峰。</li>
+          <li><strong>上海虛擬電廠獎勵標準</strong>：據《上海市新型電力系統調節能力獎勵資金管理辦法》，平台調節能力獎勵 <strong>50 元/(kW·年)</strong>，精準削峰需求響應度電激勵取保守值 <strong>3.0 元/kWh</strong>（其中 2.0 元/kWh 返還學生個人碳帳戶）。</li>
+        </ul>
+      </div>
+
+      <div class="method-section">
+        <h4>3. 全口徑動態碳核算方法學（命中選題方向 2 ＆ 3）</h4>
+        <ul>
+          <li><strong>Scope 2 動態邊際碳排放因子</strong>：突破傳統「靜態年均因子（0.57 kgCO₂/kWh）」盲區！午間光伏大發期電網邊際碳排降至 ~0.39 kg/kWh，晚間尖峰火電頂峰期升至 ~0.77 kg/kWh。</li>
+          <li><strong>Scope 3 循環減碳與永久負碳（Biochar）</strong>：納入菜鳥驛站快遞紙箱、飲料瓶回收折算的上游工業減排量，並將交大秋冬滿街清運落葉經無氧熱解製備<strong>生物炭（Biochar）</strong>回填五大園林土壤，形成千年級永久負碳閉環。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="simulator.js"></script>
+  <script src="game-map.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
